@@ -1,7 +1,6 @@
 name: ci
 
-# Smoke-checks on every push / PR: vet + build for both target arches.
-# Tests would also live here once they exist.
+# Checks on every push / PR: vet + tests + build for both target arches.
 on:
   push:
     branches: [main]
@@ -32,6 +31,10 @@ jobs:
 
       - name: go vet
         run: go vet ./...
+
+      - name: go test
+        if: matrix.goarch == 'amd64'
+        run: go test ./...
 
       - name: build
         env:

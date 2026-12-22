@@ -6,6 +6,9 @@ Wants=NetworkManager.service
 [Service]
 Type=simple
 User=root
+# Door relay (door.go): present only on panels whose site opens the door with
+# the panel's own relay. setup-pad.sh writes it; absent = the endpoint is off.
+EnvironmentFile=-/etc/hio/door-relay.env
 ExecStart=/usr/local/bin/hio-wifi-helper
 Restart=on-failure
 RestartSec=2

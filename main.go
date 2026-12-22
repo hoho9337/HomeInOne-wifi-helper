@@ -7,6 +7,7 @@
 //
 //	/api/wifi/*    → /scan /status /connect /disconnect   (nmcli, this file)
 //	/api/display/* → /display/brightness                  (backlight, display.go)
+//	/api/door/*    → /door/open                           (door relay pulse, door.go)
 //
 // (The name is historical — wifi was the first consumer.)
 //
@@ -94,6 +95,10 @@ func main() {
 	mux.HandleFunc("POST /display/brightness", brightnessSetHandler)
 	mux.HandleFunc("GET /display/hold", displayHoldGetHandler)
 	mux.HandleFunc("POST /display/hold", displayHoldSetHandler)
+	// Door relay pulse: see door.go. Caddy maps /api/door/* onto the same socket.
+	mux.HandleFunc("GET /door", doorStatusHandler)
+	mux.HandleFunc("POST /door/open", doorOpenHandler)
+	doorRelayInit()
 
 	srv := &http.Server{Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 
@@ -105,6 +110,8 @@ func main() {
 		sigs := make(chan os.Signal, 1)
 		signal.Notify(sigs, syscall.SIGINT, syscall.SIGTERM)
 		<-sigs
+		// First, before anything that can block: let go of the door.
+		doorRelayShutdown()
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(ctx)

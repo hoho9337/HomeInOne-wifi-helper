@@ -16,6 +16,21 @@ Display endpoints (Caddy maps `/api/display/*` onto the same socket, stripping o
 - `GET  /display/hold` — `{ sec }`, seconds of screen-on lease remaining (0 = none)
 - `POST /display/hold` — body `{ sec }` (0-300), keep the backlight on for `sec` from now; `0` releases
 
+Door relay endpoints (Caddy maps `/api/door/*` the same way), see `door.go`:
+
+- `GET  /door`: `{ configured, pulse_ms }`
+- `POST /door/open`: closes the panel's door contact for `pulse_ms`, then opens it again; `404` when no relay is configured
+
+The relay is a **pulse, never on/off**: a contact left closed is a door left open. The pulse
+length is the panel's setting (`HIO_DOOR_RELAY_PULSE_MS`, 200-5000, default 1000), a second
+request during a pulse does not extend it, and the contact is forced open when the daemon
+starts and stops. It is off unless `HIO_DOOR_RELAY_GPIO` names the output (`gpio1` on the
+YF-030B, whose terminals 3-4 are the normally-open contact); `setup-pad.sh` writes that to
+`/etc/hio/door-relay.env` for sites whose spec says `sip_door_open: relay`. The output is
+switched with the vendor tool (`HIO_YF_INTERFACE`, default `/usr/bin/yf_Interface`,
+`set_gpio <name> <0|1>`) and never read back: on the YF-030B a read turns the pin into an
+input and releases the relay.
+
 `/display/hold` is a **renewable lease, not a latch** — the caller (an intercom call in
 `HomeInOne-pad`) re-POSTs it every 10s, so a crashed kiosk can't pin the screen on. It only
 records intent: `hio-display-idle.sh` polls the lease once a second and stays the sole writer
