@@ -4,6 +4,10 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -151,5 +155,65 @@ func TestClampDoorPulse(t *testing.T) {
 		if got := clampDoorPulse(in); got != want {
 			t.Errorf("clampDoorPulse(%d) = %d, want %d", in, got, want)
 		}
+	}
+}
+
+// What yf_Interface v1.0.0 printed on a YF-030B (2026-12-30).
+const (
+	yfOutWritten = "cmd[set_gpio]  commond type = 0 \n===========open open_gpio_device suss fd:3======== \n"
+	yfOutNoOpen  = "cmd[set_gpio]  commond type = 0 \nopen_gpio_device error \n set GPIO [gpio1] error !!!!!!!!!!!! \n"
+)
+
+func exitWith(t *testing.T, code int) error {
+	t.Helper()
+	return exec.Command("sh", "-c", "exit "+strconv.Itoa(code)).Run()
+}
+
+func TestYfWriteError(t *testing.T) {
+	cases := []struct {
+		name    string
+		out     string
+		err     error
+		wantErr bool
+	}{
+		{"written, the tool exits 1", yfOutWritten, exitWith(t, 1), false},
+		{"written, exit 0", yfOutWritten, nil, false},
+		{"device not opened, exit 255", yfOutNoOpen, exitWith(t, 255), true},
+		{"error text with exit 1", yfOutNoOpen, exitWith(t, 1), true},
+		{"error text with exit 0", yfOutNoOpen, nil, true},
+		{"no error text, exit 2", yfOutWritten, exitWith(t, 2), true},
+		{"the tool did not run", "", errors.New("exec: not found"), true},
+	}
+	for _, c := range cases {
+		if got := yfWriteError(c.out, c.err); (got != nil) != c.wantErr {
+			t.Errorf("%s: got %v, want an error: %v", c.name, got, c.wantErr)
+		}
+	}
+}
+
+// The whole path with a stand-in for the vendor tool that answers as it does.
+func TestYfSetGPIOWithTheToolsRealAnswers(t *testing.T) {
+	dir := t.TempDir()
+	tool := func(name, body string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte("#!/bin/sh\n"+body), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	saved := yfInterface
+	defer func() { yfInterface = saved }()
+
+	yfInterface = tool("written", "echo '===========open open_gpio_device suss fd:3========'\nexit 1\n")
+	if err := yfSetGPIO("gpio1", true); err != nil {
+		t.Fatalf("a write that worked was taken for a failure: %v", err)
+	}
+	yfInterface = tool("no-open", "echo 'open_gpio_device error'\necho ' set GPIO [gpio1] error !!!!!!!!!!!!'\nexit 255\n")
+	if err := yfSetGPIO("gpio1", true); err == nil {
+		t.Fatal("a write that failed was taken for a success")
+	}
+	yfInterface = filepath.Join(dir, "missing")
+	if err := yfSetGPIO("gpio1", true); err == nil {
+		t.Fatal("a missing tool was taken for a success")
 	}
 }

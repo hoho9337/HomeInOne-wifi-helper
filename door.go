@@ -23,6 +23,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"log"
 	"net/http"
@@ -160,10 +161,34 @@ func yfSetGPIO(name string, on bool) error {
 		value = "1"
 	}
 	out, err := exec.Command(yfInterface, "set_gpio", name, value).CombinedOutput()
-	if err != nil {
-		return fmt.Errorf("%s set_gpio %s %s: %w (%s)", yfInterface, name, value, err, strings.TrimSpace(string(out)))
+	if werr := yfWriteError(string(out), err); werr != nil {
+		return fmt.Errorf("%s set_gpio %s %s: %w (%s)", yfInterface, name, value, werr, strings.TrimSpace(string(out)))
 	}
 	return nil
+}
+
+// yfWriteError says whether a run of the vendor tool failed to switch the
+// output. Its exit status alone does not: yf_Interface v1.0.0 (2025-12-13)
+// exits 1 after a write that reached the driver, and 255 with "... error" lines
+// when it could not open /dev/yfctl (read on a YF-030B, 2026-12-30: every pulse
+// was refused and the contact let go again at once, because success looked
+// like a failure). So: the tool must have run, must not say "error", and must
+// have exited 0 or 1.
+func yfWriteError(out string, err error) error {
+	if strings.Contains(strings.ToLower(out), "error") {
+		if err != nil {
+			return err
+		}
+		return errors.New("the tool reported an error")
+	}
+	if err == nil {
+		return nil
+	}
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && exit.ExitCode() == 1 {
+		return nil
+	}
+	return err
 }
 
 func clampDoorPulse(ms int) int {
